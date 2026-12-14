@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "georgian-stt"
+version = "0.1.0"
+description = "Transcribe and summarize Georgian (ქართული) audio with Whisper"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Giorgi Tvildiani" }]
+dependencies = [
+  "faster-whisper>=1.0",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "python-multipart>=0.0.9",
+  "jiwer>=3.0",
+]
+
+[project.optional-dependencies]
+llm = ["anthropic>=0.40"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+georgian-stt = "georgian_stt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+georgian_stt = ["web/static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
