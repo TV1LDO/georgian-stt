@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ქართული მეტყველება → ტექსტი</title>
+<style>
+  :root { --ink:#1f2933; --muted:#5b6b79; --line:#d9e0e6; --accent:#1d4ed8; --bg:#f6f8fa; }
+  * { box-sizing: border-box }
+  body { margin:0; font-family: system-ui, "Noto Sans Georgian", sans-serif; color:var(--ink); background:var(--bg) }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px }
+  h1 { margin: 0 0 4px; font-size: 1.6rem }
+  .sub { color: var(--muted); margin: 0 0 24px }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:28px; text-align:center; cursor:pointer }
+  .drop.over { border-color: var(--accent); background:#eef3ff }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 18px; font-size:1rem; cursor:pointer }
+  button:disabled { opacity:.5; cursor:default }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:14px }
+  select { padding:8px; border-radius:8px; border:1px solid var(--line) }
+  .seg { display:flex; gap:12px; padding:6px 0; border-bottom:1px solid #f0f2f4 }
+  .ts { color:var(--accent); font-variant-numeric: tabular-nums; min-width:90px; cursor:pointer }
+  .muted { color:var(--muted) }
+  .err { color:#b91c1c }
+  audio { width:100%; margin-top:8px }
+  h2 { font-size:1.05rem; margin:0 0 10px }
+</style>
+</head>
+<body>
+<main>
+  <h1>ქართული მეტყველება → ტექსტი</h1>
+  <p class="sub">Upload Georgian audio or video. Get a timed transcript, subtitles and a summary.</p>
+
+  <div class="card">
+    <div class="drop" id="drop">Drop a file here or <u>choose one</u><br><span class="muted" id="fname">mp3, wav, m4a, ogg, mp4 …</span></div>
+    <input type="file" id="file" accept="audio/*,video/*" hidden>
+    <audio id="player" controls hidden></audio>
+    <div class="row">
+      <label>Summary
+        <select id="summary">
+          <option value="auto">auto</option>
+          <option value="extractive">extractive (offline)</option>
+          <option value="llm">LLM (needs API key)</option>
+          <option value="none">none</option>
+        </select>
+      </label>
+      <button id="go" disabled>Transcribe</button>
+      <span id="status" class="muted"></span>
+    </div>
+  </div>
+
+  <div class="card" id="summaryCard" hidden><h2>შეჯამება · Summary</h2><div id="summaryText"></div></div>
+  <div class="card" id="resultCard" hidden>
+    <h2>ტრანსკრიფცია · Transcript</h2>
+    <div class="row" style="margin:0 0 10px">
+      <button id="dlSrt">Download .srt</button><button id="dlTxt">Download .txt</button>
+      <span class="muted" id="meta"></span>
+    </div>
+    <div id="segments"></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let chosen = null, last = null;
+
+function pick(f) {
+  chosen = f; $("fname").textContent = f.name; $("go").disabled = false;
+  $("player").src = URL.createObjectURL(f); $("player").hidden = false;
+}
+$("drop").onclick = () => $("file").click();
+$("file").onchange = e => e.target.files[0] && pick(e.target.files[0]);
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); e.dataTransfer.files[0] && pick(e.dataTransfer.files[0]); };
+
+const fmt = s => { const m = Math.floor(s / 60), r = (s % 60).toFixed(1).padStart(4, "0"); return `${m}:${r}`; };
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  a.download = name; a.click();
+}
+
+$("go").onclick = async () => {
+  $("go").disabled = true; $("status").className = "muted";
+  $("status").textContent = "Transcribing… (first run downloads the model)";
+  const body = new FormData(); body.append("file", chosen);
+  try {
+    const r = await fetch(`/api/transcribe?summary=${$("summary").value}`, { method: "POST", body });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || r.statusText);
+    last = data; render(data); $("status").textContent = "Done";
+  } catch (e) {
+    $("status").className = "err"; $("status").textContent = "Error: " + e.message;
+  } finally { $("go").disabled = false; }
+};
+
+function render(d) {
+  const box = $("segments"); box.innerHTML = "";
+  for (const s of d.segments) {
+    const row = document.createElement("div"); row.className = "seg";
+    const ts = document.createElement("span"); ts.className = "ts"; ts.textContent = `${fmt(s.start)}`;
+    ts.title = "Play from here"; ts.onclick = () => { $("player").currentTime = s.start; $("player").play(); };
+    const tx = document.createElement("span"); tx.textContent = s.text;   // textContent: no HTML injection
+    row.append(ts, tx); box.append(row);
+  }
+  $("meta").textContent = d.duration ? `${fmt(d.duration)} · ${d.segments.length} segments` : "";
+  $("resultCard").hidden = false;
+  $("summaryCard").hidden = !d.summary;
+  $("summaryText").textContent = d.summary || "";
+}
+$("dlSrt").onclick = () => last && download(chosen.name.replace(/\.[^.]+$/, "") + ".srt", last.srt);
+$("dlTxt").onclick = () => last && download(chosen.name.replace(/\.[^.]+$/, "") + ".txt", last.text);
+</script>
+</body>
+</html>
